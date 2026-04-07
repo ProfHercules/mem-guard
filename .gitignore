@@ -1,0 +1,15 @@
+# binaries
+/mem-guard
+/cmd/mem-guard/mem-guard
+/bin/
+/dist/
+
+# test artifacts
+*.out
+*.test
+coverage.*
+
+# tooling
+.claude/
+.idea/
+.vscode/

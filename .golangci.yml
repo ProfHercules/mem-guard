@@ -1,0 +1,30 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  exclusions:
+    rules:
+      # Fire-and-forget writes to stdout/stderr in CLI/output paths.
+      - linters:
+          - errcheck
+        source: 'fmt\.Fprint(ln|f)?\(stderr'
+      - linters:
+          - errcheck
+        source: 'fmt\.Fprint(ln|f)?\(stdout'
+      - linters:
+          - errcheck
+        source: 'fmt\.Fprint(ln|f)?\(os\.Stderr'
+      - linters:
+          - errcheck
+        source: 'fmt\.Fprint(ln|f)?\(os\.Stdout'
+    paths:
+      - testdata
