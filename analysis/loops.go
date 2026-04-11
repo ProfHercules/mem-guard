@@ -214,6 +214,12 @@ func classifyLoop(_ *ssa.Function, loop *LoopDesc) {
 		return
 	}
 
+	if v := ifCondValue(header); v != nil && isBoundedIteratorCall(v) {
+		loop.Kind = "bounded iterator loop"
+		loop.Bounded = BoundBounded
+		return
+	}
+
 	if isExternalIteratorLoop(header) {
 		loop.Kind = "external iterator loop"
 		loop.Bounded = BoundUnbounded

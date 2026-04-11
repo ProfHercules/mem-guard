@@ -36,3 +36,47 @@ func SafeRecursion(n int) int {
 	}
 	return n * SafeRecursion(n-1)
 }
+
+// GraphNode is a node in a directed graph.
+type GraphNode struct {
+	ID       int
+	Children []*GraphNode
+}
+
+// CollectDepsWithVisited recursively collects IDs but uses a visited map.
+// This should NOT trigger Warning (bounded by visited guard).
+func CollectDepsWithVisited(node *GraphNode, result *[]int, visited map[int]bool) {
+	if visited[node.ID] {
+		return
+	}
+	visited[node.ID] = true
+	*result = append(*result, node.ID)
+	for _, child := range node.Children {
+		CollectDepsWithVisited(child, result, visited)
+	}
+}
+
+// WalkGraphVisited grows a visited map that guards itself.
+// The map's growth is bounded by the number of unique nodes.
+// This should NOT trigger Warning.
+func WalkGraphVisited(node *GraphNode, visited map[int]bool) {
+	if visited[node.ID] {
+		return
+	}
+	visited[node.ID] = true
+	for _, child := range node.Children {
+		WalkGraphVisited(child, visited)
+	}
+}
+
+// CollectDepsNoVisited recursively collects IDs WITHOUT a visited map.
+// This SHOULD trigger Warning (unbounded).
+func CollectDepsNoVisited(node *GraphNode, result *[]int) {
+	if node == nil {
+		return
+	}
+	*result = append(*result, node.ID)
+	for _, child := range node.Children {
+		CollectDepsNoVisited(child, result)
+	}
+}

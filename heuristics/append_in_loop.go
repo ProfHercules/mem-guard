@@ -36,6 +36,9 @@ func (h *AppendInLoop) Check(ctx *analysis.Context) []finding.Finding {
 					if loop.HasExitFromBlock(block) {
 						continue
 					}
+					if sliceResetInLoop(call, loop) {
+						continue
+					}
 					findings = append(findings, finding.Finding{
 						Heuristic: h.Name(),
 						Severity:  severityForLoop(loop),

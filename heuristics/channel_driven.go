@@ -80,13 +80,17 @@ func loopHasChannelRecv(loop *analysis.LoopDesc) bool {
 	return false
 }
 
-// loopHasGrowth checks if any block in the loop body contains an append or
-// map update.
+// loopHasGrowth checks if any block in the loop body contains an unbounded
+// append or map update. Appends with a corresponding reset (batch/flush
+// pattern) are not considered growth.
 func loopHasGrowth(loop *analysis.LoopDesc) bool {
 	for block := range loop.Body {
 		for _, instr := range block.Instrs {
 			if call, ok := instr.(*ssa.Call); ok && isAppendCall(call) {
-				return true
+				if !sliceResetInLoop(call, loop) {
+					return true
+				}
+				continue
 			}
 			if _, ok := instr.(*ssa.MapUpdate); ok {
 				return true

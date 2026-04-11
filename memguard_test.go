@@ -87,21 +87,24 @@ func TestLoopDetection_Bounded(t *testing.T) {
 }
 
 func TestLoopKindClassification(t *testing.T) {
-	ctx := loadTestContext(t, "./testdata/unbounded")
+	ctxUnbounded := loadTestContext(t, "./testdata/unbounded")
+	ctxBounded := loadTestContext(t, "./testdata/bounded")
 
 	tests := []struct {
 		funcName string
 		wantKind string
+		ctx      *analysis.Context
 	}{
-		{"InfiniteAppend", "infinite loop"},
-		{"ChannelCollect", "range over channel"},
-		{"IteratorAppend", "external iterator loop"},
+		{"InfiniteAppend", "infinite loop", ctxUnbounded},
+		{"ChannelCollect", "range over channel", ctxUnbounded},
+		{"IteratorAppend", "external iterator loop", ctxUnbounded},
+		{"ScannerLoop", "bounded iterator loop", ctxBounded},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.funcName, func(t *testing.T) {
 			var found bool
-			for fn, loops := range ctx.LoopInfo.FuncLoops {
+			for fn, loops := range tt.ctx.LoopInfo.FuncLoops {
 				if fn.Name() != tt.funcName {
 					continue
 				}
@@ -160,6 +163,7 @@ func TestAppendInLoop(t *testing.T) {
 	findings := runHeuristic(t, &heuristics.AppendInLoop{},
 		"./testdata/unbounded",
 		"./testdata/bounded",
+		"./testdata/batch_flush",
 	)
 
 	tests := []struct {
@@ -176,6 +180,10 @@ func TestAppendInLoop(t *testing.T) {
 		{"variable counted loop", "VariableCountedLoop", false},
 		{"range over map", "RangeMap", false},
 		{"loop with break on len", "LoopWithBreak", false},
+		{"bounded iterator scanner loop", "ScannerLoop", false},
+		{"batch flush re-slice", "BatchFlushAppend", false},
+		{"batch flush make", "BatchFlushMake", false},
+		{"batch flush nil reset", "BatchFlushNil", false},
 	}
 
 	for _, tt := range tests {
@@ -276,6 +284,9 @@ func TestRecursiveAccumulator(t *testing.T) {
 		{"flatten tree", "FlattenTree", true},
 		{"collect keys", "CollectKeys", true},
 		{"safe recursion (no collection growth)", "SafeRecursion", false},
+		{"visited guard suppresses", "CollectDepsWithVisited", false},
+		{"self-guarded map suppresses", "WalkGraphVisited", false},
+		{"no guard still triggers", "CollectDepsNoVisited", true},
 	}
 
 	for _, tt := range tests {
@@ -316,6 +327,7 @@ func TestChannelDrivenGrowth(t *testing.T) {
 	findings := runHeuristic(t, &heuristics.ChannelDrivenGrowth{},
 		"./testdata/unbounded",
 		"./testdata/bounded",
+		"./testdata/batch_flush",
 	)
 
 	assert.True(t, len(findings) >= 2,
@@ -324,6 +336,9 @@ func TestChannelDrivenGrowth(t *testing.T) {
 	for _, f := range findings {
 		assert.NotEqual(t, "RangeSlice", f.FuncName, "should not flag bounded range patterns")
 		assert.NotEqual(t, "ClassicCountedLoop", f.FuncName, "should not flag counted loops")
+		assert.NotEqual(t, "BatchFlushAppend", f.FuncName, "should not flag batch/flush patterns")
+		assert.NotEqual(t, "BatchFlushMake", f.FuncName, "should not flag batch/flush patterns")
+		assert.NotEqual(t, "BatchFlushNil", f.FuncName, "should not flag batch/flush patterns")
 	}
 }
 

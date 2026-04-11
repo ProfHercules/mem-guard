@@ -2,6 +2,7 @@ package heuristics
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -148,4 +149,111 @@ func isAppendResult(v ssa.Value) bool {
 		return false
 	}
 	return isAppendCall(call)
+}
+
+// sliceResetInLoop returns true if the slice being appended to by the given
+// call is also reset (re-sliced to zero, reallocated, or set to nil) somewhere
+// within the same loop body. This detects the batch/flush pattern.
+//
+// It works by tracing the append's input slice argument through Phi chains
+// (SSA register form) and checking for reset values among loop-internal edges.
+// It also checks the store-based path for addressable variables.
+func sliceResetInLoop(call *ssa.Call, loop *analysis.LoopDesc) bool {
+	if len(call.Call.Args) < 1 {
+		return false
+	}
+
+	// Phi-based path: trace the append's input slice through Phi chains.
+	if hasResetInPhiChain(call.Call.Args[0], loop, 0) {
+		return true
+	}
+
+	// Store-based path: check if the same address gets a reset stored.
+	return hasResetStore(call, loop)
+}
+
+// hasResetInPhiChain checks if any loop-internal edge of the Phi chain
+// rooted at v is a slice reset value. Only edges from blocks within the
+// loop body are considered (initial values from outside are skipped).
+func hasResetInPhiChain(v ssa.Value, loop *analysis.LoopDesc, depth int) bool {
+	if depth > 3 {
+		return false
+	}
+	phi, ok := v.(*ssa.Phi)
+	if !ok {
+		return false
+	}
+	for i, edge := range phi.Edges {
+
+		if pred := phi.Block().Preds[i]; !loop.Body.Contains(pred) {
+			continue
+		}
+		if isSliceReset(edge) {
+			return true
+		}
+		if hasResetInPhiChain(edge, loop, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasResetStore checks the store-based path: finds the address where the
+// append result is stored, and checks if a reset value is also stored to
+// that address within the loop body.
+func hasResetStore(call *ssa.Call, loop *analysis.LoopDesc) bool {
+	refs := call.Referrers()
+	if refs == nil {
+		return false
+	}
+	var addr ssa.Value
+	for _, ref := range *refs {
+		if store, ok := ref.(*ssa.Store); ok {
+			addr = store.Addr
+			break
+		}
+	}
+	if addr == nil {
+		return false
+	}
+	for block := range loop.Body {
+		for _, instr := range block.Instrs {
+			store, ok := instr.(*ssa.Store)
+			if !ok || store.Val == call {
+				continue
+			}
+			if referencesValue(store.Addr, addr) && isSliceReset(store.Val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isSliceReset checks if v is a reset of a slice to empty:
+//   - s[:0]           -> *ssa.Slice with High == 0
+//   - make([]T, 0...) -> *ssa.MakeSlice with Len == 0
+//   - nil             -> *ssa.Const with IsNil()
+func isSliceReset(v ssa.Value) bool {
+	switch val := v.(type) {
+	case *ssa.Slice:
+		if val.High != nil {
+			if c, ok := val.High.(*ssa.Const); ok && c.Value != nil &&
+				c.Value.Kind() == constant.Int {
+				if n, exact := constant.Int64Val(c.Value); exact && n == 0 {
+					return true
+				}
+			}
+		}
+	case *ssa.MakeSlice:
+		if c, ok := val.Len.(*ssa.Const); ok && c.Value != nil &&
+			c.Value.Kind() == constant.Int {
+			if n, exact := constant.Int64Val(c.Value); exact && n == 0 {
+				return true
+			}
+		}
+	case *ssa.Const:
+		return val.IsNil()
+	}
+	return false
 }
