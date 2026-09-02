@@ -13,3 +13,6 @@ coverage.*
 .claude/
 .idea/
 .vscode/
+
+# os
+.DS_Store
